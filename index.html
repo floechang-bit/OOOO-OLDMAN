@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>新竹風城地雷戰 - 多人版</title>
+    <style>
+        /* 網頁整體樣式 */
+        body {
+            font-family: '微軟正黑體', Arial, sans-serif;
+            text-align: center;
+        }
+
+        /* ------------------- 控制與狀態區塊樣式 ------------------- */
+        #controls {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        #restart-button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #4CAF50; /* 綠色 */
+            color: white;
+            border: none;
+            border-radius: 5px;
+            transition: background-color 0.2s;
+        }
+        #restart-button:hover {
+            background-color: #45a049;
+        }
+        .hint {
+            margin-bottom: 10px;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+
+        /* 玩家狀態面板樣式 */
+        #player-status-panel {
+            display: flex;
+            justify-content: space-around;
+            margin: 15px auto;
+            max-width: 600px;
+        }
+        .player-info {
+            padding: 5px 10px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            opacity: 0.5; /* 非當前回合時預設為半透明 */
+            transition: all 0.3s;
+        }
+        .player-info.active {
+            opacity: 1;
+            box-shadow: 0 0 5px #ffcc00; /* 當前玩家用陰影標註 */
+            transform: scale(1.05);
+            border-color: #ffcc00;
+        }
+        .player-info.out {
+            text-decoration: line-through;
+            color: #999;
+            opacity: 0.3;
+        }
+
+        /* ------------------- 遊戲地圖樣式 (已放大到 80px) ------------------- */
+        #game-board {
+            display: grid;
+            /* 網格尺寸：5 欄，每欄 80px */
+            grid-template-columns: repeat(5, 80px);
+            grid-template-rows: repeat(5, 80px);
+            border: 2px solid #333;
+            margin: 20px auto;
+            width: 400px; /* 5 * 80px */
+        }
+        .cell {
+            /* 統一設定尺寸為 80px */
+            width: 80px;
+            height: 80px;
+            box-sizing: border-box; 
+            background-color: #a8a8a8; 
+            border: 1px solid #777; 
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            
+            /* 翻開後：數字/內容字體設定為 60px */
+            font-size: 60px; 
+            font-weight: bold;
+            
+            cursor: pointer;
+            user-select: none;
+            line-height: 1; 
+        }
+        
+        /* 針對未翻開的格子（地名），微調字體大小解決溢出問題 */
+        .cell:not(.revealed) {
+            color: #333; 
+            font-weight: normal;
+            /* **最終修正：地名字體調整為 40px**，確保在 80px 格子內完美置中且不溢出 */
+            font-size: 40px; 
+            padding: 4px;
+            /* 垂直書寫模式，解決文字長度問題 */
+            writing-mode: vertical-rl; 
+            text-orientation: upright;
+        }
+        
+        /* 確保已翻開的格子邊框與未翻開的格子一致 */
+        .cell.revealed {
+            border: 1px solid #777; 
+        }
+        
+        .mine {
+            background-color: #e00000 !important; 
+            color: white;
+            /* 地雷圖示字體設定為 60px */
+            font-size: 60px; 
+        }
+        
+        /* 紀錄表樣式 */
+        #history-container {
+            margin: 30px auto;
+            max-width: 600px;
+            text-align: left;
+        }
+        #results-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+        }
+        #results-table th, #results-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: center;
+        }
+        #results-table th {
+            background-color: #f2f2f2;
+        }
+        #results-table tbody tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        .result-win { color: green; font-weight: bold; }
+        .result-tie { color: orange; font-weight: bold; }
+        .result-none { color: red; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>💣 新竹風城地雷戰 💣</h1>
+    
+    <div id="player-status-panel">
+        <div id="player-1" class="player-info">P1: 0 分</div>
+        <div id="player-2" class="player-info">P2: 0 分</div>
+        <div id="player-3" class="player-info">P3: 0 分</div>
+        <div id="player-4" class="player-info">P4: 0 分</div>
+    </div>
+    
+    <div class="hint" id="status-message">點擊格子開始遊戲！</div>
+    
+    <div id="controls">
+        <button id="restart-button">重新開始</button>
+    </div>
+
+    <div id="game-board">
+        </div>
+
+    <div id="history-container">
+        <h2>📊 過去三回合比賽紀錄</h2>
+        <table id="results-table">
+            <thead>
+                <tr>
+                    <th>回合編號</th>
+                    <th>獲勝者 (P#)</th>
+                    <th>得分</th>
+                    <th>遊戲結果</th>
+                </tr>
+            </thead>
+            <tbody>
+                </tbody>
+        </table>
+    </div>
+
+    <script>
+        // =======================================================
+        // 1. 變數宣告與 HTML 元素取得
+        // =======================================================
+        const ROWS = 5;
+        const COLS = 5;
+        const MINE_COUNT = 5;
+        const TOTAL_PLAYERS = 4;
+        const MAX_RECORDS = 3; 
+
+        // 玩家顏色
+        const playerColors = { 1: '#FFCCCC', 2: '#CCCCFF', 3: '#CCFFCC', 4: '#FFFFCC' }; 
+
+        // *** 新增：新竹行政區地圖名稱 (5x5, 共 25 格) ***
+        const HSINCHU_DISTRICTS = [
+            // 縣市/鎮/鄉
+            "竹北", "湖口", "新豐", "新埔", "關西",
+            "芎林", "寶山", "峨眉", "五峰", "尖石",
+            // 新竹市三區
+            "東區", "北區", "香山", "竹東", "運氣",
+            "運氣", "運氣", "運氣", "運氣", "運氣",
+            "運氣", "運氣", "運氣", "運氣", "運氣" 
+        ];
+
+        // *** 新增：區域分數權重定義 ***
+        const SCORE_WEIGHTS = {
+            "竹北": 3,
+            "東區": 2,
+            "北區": 2,
+            "竹東": 2,
+            "DEFAULT": 1 
+        };
+
+        let board = [];
+        let isGameOver = false;
+        let currentPlayer = 1; 
+        let historyRecords = []; 
+
+        let playersStatus = {}; 
+
+        const gameBoardElement = document.getElementById('game-board');
+        const statusMessageElement = document.getElementById('status-message');
+        const restartButton = document.getElementById('restart-button');
+        const resultsTableBody = document.querySelector('#results-table tbody'); 
+        
+        // =======================================================
+        // 2. 函式定義
+        // =======================================================
+
+        // --- 輔助函式：取得周圍格子座標 ---
+        function getNeighbors(r, c) {
+            const neighbors = [];
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    if (dr === 0 && dc === 0) continue; 
+                    const nr = r + dr;
+                    const nc = c + dc;
+                    
+                    if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+                        neighbors.push({ r: nr, c: nc });
+                    }
+                }
+            }
+            return neighbors;
+        }
+
+        // --- 輔助函式：更新玩家狀態顯示 ---
+        function updatePlayerStatusDisplay() {
+            for (let i = 1; i <= TOTAL_PLAYERS; i++) {
+                const p = playersStatus[i];
+                const elem = p.element;
+                
+                elem.textContent = `P${i}: ${p.score} 分`;
+                elem.classList.remove('active', 'out');
+
+                if (p.isActive) {
+                    if (i === currentPlayer) {
+                        elem.classList.add('active');
+                    }
+                } else {
+                    elem.classList.add('out');
+                    elem.textContent += ' (淘汰)';
+                }
+            }
+        }
+
+        // --- 輔助函式：找出最高分且未淘汰的玩家 ---
+        function findHighestScoringPlayer() {
+            let bestPlayer = { id: null, score: -1 };
+            for (const id in playersStatus) {
+                const p = playersStatus[id];
+                if (p.isActive && p.score > bestPlayer.score) {
+                    bestPlayer = { id: id, score: p.score };
+                }
+            }
+            return bestPlayer;
+        }
+        
+        // --- 繪製歷史紀錄表 ---
+        function renderHistoryTable() {
+            resultsTableBody.innerHTML = ''; // 清空舊的內容
+
+            historyRecords.forEach((record, index) => {
+                const row = resultsTableBody.insertRow();
+                
+                // 1. 回合編號 (倒數顯示，最新的在最上面)
+                const cellRound = row.insertCell();
+                cellRound.textContent = historyRecords.length - index; 
+                
+                // 2. 獲勝者
+                const cellWinner = row.insertCell();
+                cellWinner.textContent = record.winner;
+
+                // 3. 得分
+                const cellScore = row.insertCell();
+                cellScore.textContent = record.score;
+                
+                // 4. 遊戲結果 (加上顏色樣式)
+                const cellOutcome = row.insertCell();
+                cellOutcome.textContent = record.outcome;
+                
+                if (record.outcome === '獲勝') {
+                    cellOutcome.classList.add('result-win');
+                } else if (record.outcome === '平手') {
+                    cellOutcome.classList.add('result-tie');
+                } else {
+                    cellOutcome.classList.add('result-none');
+                }
+            });
+        }
+
+        // --- 檢查最終勝利 (多人模式結束) ---
+        function checkFinalWinner() {
+            const alivePlayers = Object.keys(playersStatus).filter(id => playersStatus[id].isActive);
+            let result = '';
+            let winningPlayer = '無';
+            let winningScore = 0;
+            
+            if (alivePlayers.length === 0) {
+                // 情況一：所有玩家淘汰
+                statusMessageElement.textContent = '💔 所有玩家皆已淘汰！遊戲結束，無獲勝者。';
+                result = '所有淘汰';
+            } else {
+                // 情況二：所有格子翻完，找出最高分
+                const winner = findHighestScoringPlayer();
+                isGameOver = true;
+
+                // 檢查是否為平手 
+                const isTie = alivePlayers.some(id => 
+                    playersStatus[id].isActive && id !== winner.id.toString() && playersStatus[id].score === winner.score
+                );
+                
+                if (isTie) {
+                    statusMessageElement.textContent = `🤝 遊戲結束！最高分平手 (P${winner.id} 等)，請重新開始。`;
+                    result = '平手';
+                    winningPlayer = '多位';
+                } else {
+                    statusMessageElement.textContent = `🏆 遊戲結束！恭喜 P${winner.id} 以 ${winner.score} 分獲勝！`;
+                    result = '獲勝';
+                    winningPlayer = `P${winner.id}`;
+                    winningScore = winner.score;
+                }
+            }
+            
+            // *** 記錄比賽結果 ***
+            historyRecords.unshift({ 
+                winner: winningPlayer,
+                score: winningScore,
+                outcome: result,
+                timestamp: new Date().toLocaleTimeString('zh-TW')
+            });
+
+            // 保持最多三筆紀錄
+            if (historyRecords.length > MAX_RECORDS) {
+                historyRecords.pop(); 
+            }
+
+            // 更新歷史紀錄表
+            renderHistoryTable();
+        }
+        
+        // --- 檢查勝利條件 (判斷所有非地雷格是否翻完) ---
+        function checkWinCondition() {
+            let unrevealedCount = 0;
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cell = board[r][c];
+                    if (!cell.isMine && !cell.isRevealed) {
+                        unrevealedCount++;
+                    }
+                }
+            }
+
+            if (unrevealedCount === 0) {
+                isGameOver = true;
+                checkFinalWinner(); // 所有格子翻完，檢查最終贏家
+                return true;
+            }
+            return false;
+        }
+        
+        // --- 核心函式：切換到下一位活躍玩家 ---
+        function nextTurn() {
+            if (checkWinCondition()) return; 
+
+            let nextPlayer = currentPlayer;
+            let activePlayersCount = 0;
+
+            // 檢查上一位玩家是否設定了跳過標記 (懲罰效果)
+            const wasSkipped = playersStatus[currentPlayer].skipNextPlayer;
+            if (wasSkipped) {
+                playersStatus[currentPlayer].skipNextPlayer = false; // 清除標記
+            }
+            
+            for (let i = 1; i <= TOTAL_PLAYERS; i++) {
+                if (playersStatus[i].isActive) {
+                    activePlayersCount++;
+                }
+            }
+
+            if (activePlayersCount <= 1) {
+                checkFinalWinner();
+                return;
+            }
+
+            // 找到下一位活躍的玩家
+            do {
+                nextPlayer = (nextPlayer % TOTAL_PLAYERS) + 1;
+            } while (!playersStatus[nextPlayer].isActive);
+
+            // 如果上一位玩家觸發了懲罰，則跳過這位玩家，再找下一位
+            if (wasSkipped && activePlayersCount > 1) {
+                let skippedPlayerId = nextPlayer; 
+
+                do {
+                    nextPlayer = (nextPlayer % TOTAL_PLAYERS) + 1;
+                } while (!playersStatus[nextPlayer].isActive);
+
+                statusMessageElement.textContent = `❌ P${skippedPlayerId} 回合被跳過！輪到 P${nextPlayer} 回合，請點擊格子。`;
+            } else {
+                statusMessageElement.textContent = `輪到 P${nextPlayer} 回合，請點擊格子。`;
+            }
+            
+            currentPlayer = nextPlayer;
+            updatePlayerStatusDisplay();
+        }
+
+
+        // 遊戲結束時顯示所有地雷
+        function revealAllMines() {
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (board[r][c].isMine) {
+                        board[r][c].isRevealed = true;
+                    }
+                }
+            }
+            renderBoard();
+        }
+        
+        // --- 帶有計分的遞迴翻開函式 (分數權重版本) ---
+        function revealZerosAndScore(r, c) {
+            let scoreGained = 0;
+            const neighbors = getNeighbors(r, c);
+            
+            neighbors.forEach(n => {
+                const neighborCell = board[n.r][n.c];
+                if (!neighborCell.isRevealed && !neighborCell.isMine) {
+                    neighborCell.isRevealed = true;
+                    neighborCell.playerWhoRevealed = currentPlayer; 
+                    
+                    // 計算被自動翻開格子的分數權重
+                    const index = n.r * COLS + n.c;
+                    const districtName = HSINCHU_DISTRICTS[index];
+                    const scoreValue = SCORE_WEIGHTS[districtName] || SCORE_WEIGHTS.DEFAULT;
+                    
+                    player.score += scoreValue; // *** 修正: 確保分數累加完整 ***
+                    scoreGained += scoreValue;
+                    
+                    if (neighborCell.neighborMines === 0) {
+                        scoreGained += revealZerosAndScore(n.r, n.c);
+                    }
+                }
+            });
+            return scoreGained;
+        }
+
+        // --- 核心函式：處理點擊事件 (多人版) ---
+        function handleCellClick(r, c) {
+            // 1. 檢查遊戲狀態與回合
+            if (isGameOver || board[r][c].isRevealed || !playersStatus[currentPlayer].isActive) {
+                return;
+            }
+
+            const cell = board[r][c];
+            const player = playersStatus[currentPlayer];
+            
+            // 2. 翻開格子並記錄
+            cell.isRevealed = true;
+            cell.playerWhoRevealed = currentPlayer; 
+            
+            // 3. 檢查是否踩到地雷
+            if (cell.isMine) {
+                player.isActive = false;
+                statusMessageElement.textContent = `💥 P${currentPlayer} 踩到地雷，淘汰！`;
+                
+                revealAllMines(); 
+                renderBoard();
+                nextTurn(); 
+                return;
+            } 
+            
+            // 4. 未踩到地雷，增加分數
+            const index = r * COLS + c;
+            const districtName = HSINCHU_DISTRICTS[index];
+            const scoreValue = SCORE_WEIGHTS[districtName] || SCORE_WEIGHTS.DEFAULT; 
+
+            player.score += scoreValue; 
+
+            // *** 4A. 運氣格子特殊效果判斷 ***
+            if (districtName === "運氣") {
+                const isLucky = Math.random() < 0.5; // 50% 機率
+                
+                if (isLucky) {
+                    // 運氣獎勵：獲得額外 +5 分
+                    player.score += 5;
+                    statusMessageElement.textContent = `✨ P${currentPlayer} 點到【運氣】格子，獲得額外 5 分！`;
+                } else {
+                    // 運氣懲罰：強制下一位玩家跳過一次回合
+                    statusMessageElement.textContent = `❌ P${currentPlayer} 點到【運氣】格子，下一位玩家將跳過一次回合！`;
+                    // 在玩家狀態物件中設置標記
+                    player.skipNextPlayer = true; 
+                }
+            }
+            
+            // 5. 如果點到 0，則自動翻開周圍格子
+            if (cell.neighborMines === 0) {
+                player.score += revealZerosAndScore(r, c);
+            }
+            
+            // 6. 重新繪製畫面
+            renderBoard();
+
+            // 7. 檢查勝利並切換回合
+            nextTurn();
+        }
+
+        // --- 繪製網格到畫面上 ---
+        function renderBoard() {
+            gameBoardElement.innerHTML = ''; 
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const cellData = board[r][c];
+                    const cellElement = document.createElement('div');
+                    cellElement.className = 'cell';
+                    
+                    cellElement.dataset.row = r;
+                    cellElement.dataset.col = c;
+                    
+                    cellElement.addEventListener('click', () => handleCellClick(r, c));
+                    
+                    if (cellData.isRevealed) {
+                        cellElement.classList.add('revealed');
+                        
+                        // 根據玩家ID來設定背景顏色
+                        if (cellData.playerWhoRevealed !== null) {
+                            cellElement.style.backgroundColor = playerColors[cellData.playerWhoRevealed];
+                        }
+                        
+                        if (cellData.isMine) {
+                            cellElement.textContent = '💣';
+                            cellElement.classList.add('mine');
+                        } else if (cellData.neighborMines > 0) {
+                            cellElement.textContent = cellData.neighborMines;
+                        } else {
+                            cellElement.textContent = ''; 
+                        }
+                    } else {
+                        // 未翻開時顯示行政區名稱
+                        const index = r * COLS + c;
+                        cellElement.textContent = HSINCHU_DISTRICTS[index]; 
+                    }
+
+                    gameBoardElement.appendChild(cellElement);
+                }
+            }
+            // 確保每次點擊後狀態面板都更新
+            updatePlayerStatusDisplay();
+        }
+
+        // --- 主要函式：初始化遊戲 (重啟遊戲也呼叫此函式) ---
+        function initializeGame() {
+            // 1. 初始化玩家狀態 DOM 引用
+            if (Object.keys(playersStatus).length === 0) {
+                for (let i = 1; i <= TOTAL_PLAYERS; i++) {
+                    playersStatus[i] = { 
+                        score: 0, 
+                        isActive: true, 
+                        element: document.getElementById(`player-${i}`),
+                        skipNextPlayer: false, // 新增：用於懲罰邏輯
+                    };
+                }
+            }
+
+            board = [];
+            isGameOver = false;
+            gameBoardElement.innerHTML = ''; 
+            
+            // 2. 重置玩家狀態與分數
+            currentPlayer = 1;
+            for (let i = 1; i <= TOTAL_PLAYERS; i++) {
+                playersStatus[i].score = 0;
+                playersStatus[i].isActive = true;
+                playersStatus[i].skipNextPlayer = false; // 重置跳過標記
+            }
+
+            // 3. 建立空的網格資料
+            for (let r = 0; r < ROWS; r++) {
+                board[r] = [];
+                for (let c = 0; c < COLS; c++) {
+                    board[r][c] = {
+                        isMine: false,
+                        isRevealed: false,
+                        neighborMines: 0,
+                        playerWhoRevealed: null, // 記錄翻開的玩家
+                    };
+                }
+            }
+
+            // 4. 隨機佈置地雷
+            let minesPlaced = 0;
+            while (minesPlaced < MINE_COUNT) {
+                const r = Math.floor(Math.random() * ROWS);
+                const c = Math.floor(Math.random() * COLS);
+
+                if (!board[r][c].isMine) {
+                    board[r][c].isMine = true;
+                    minesPlaced++;
+                }
+            }
+
+            // 5. 計算周圍地雷數
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    if (board[r][c].isMine) continue;
+                    
+                    let count = 0;
+                    const neighbors = getNeighbors(r, c);
+                    neighbors.forEach(n => {
+                        if (board[n.r][n.c].isMine) {
+                            count++;
+                        }
+                    });
+                    board[r][c].neighborMines = count;
+                }
+            }
+
+            // 6. 繪製 HTML 網格並更新狀態顯示
+            renderBoard(); 
+            updatePlayerStatusDisplay();
+            renderHistoryTable(); 
+            statusMessageElement.textContent = `P${currentPlayer} 的回合，請點擊一個格子。`;
+        }
+
+
+        // =======================================================
+        // 3. 遊戲啟動與事件監聽器
+        // =======================================================
+        restartButton.addEventListener('click', initializeGame); 
+        initializeGame(); // 遊戲啟動時立即呼叫，生成地圖
+
+    </script>
+</body>
+</html>
